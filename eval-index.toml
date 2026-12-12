@@ -1,0 +1,4 @@
+title = "Local eval reports"
+reports_csv = "reports/index.csv"
+output_html = "reports/index.html"
+max_entries = 50

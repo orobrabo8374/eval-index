@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# shellcheck source=../lib/render.sh
+. "$ROOT_DIR/lib/render.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: bin/eval-index [--config PATH] [--output PATH] [--limit N] [--dry-run]
+
+Build a static HTML index from a CSV export of evaluation reports.
+USAGE
+}
+
+fail() {
+  printf 'eval-index: %s\n' "$1" >&2
+  exit 2
+}
+
+config_path="$ROOT_DIR/eval-index.toml"
+output_override=""
+limit_override=""
+dry_run=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --config)
+      [ "$#" -ge 2 ] || fail "missing value for --config"
+      config_path="$2"
+      shift 2
+      ;;
+    --output)
+      [ "$#" -ge 2 ] || fail "missing value for --output"
+      output_override="$2"
+      shift 2
+      ;;
+    --limit)
+      [ "$#" -ge 2 ] || fail "missing value for --limit"
+      limit_override="$2"
+      shift 2
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      fail "unknown argument: $1"
+      ;;
+  esac
+done
+
+[ -f "$config_path" ] || fail "config not found: $config_path"
+
+config_dir="$(cd "$(dirname "$config_path")" && pwd)"
+title="$(config_value "$config_path" title)"
+reports_csv="$(config_value "$config_path" reports_csv)"
+output_html="$(config_value "$config_path" output_html)"
+max_entries="$(config_value "$config_path" max_entries)"
+
+[ -n "$title" ] || title="Eval reports"
+[ -n "$reports_csv" ] || fail "reports_csv is required"
+[ -n "$output_html" ] || fail "output_html is required"
+[ -n "$max_entries" ] || max_entries=50
+
+if [ -n "$output_override" ]; then
+  output_html="$output_override"
+fi
+if [ -n "$limit_override" ]; then
+  max_entries="$limit_override"
+fi
+
+case "$max_entries" in
+  ''|*[!0-9]*) fail "max_entries must be a positive integer" ;;
+esac
+[ "$max_entries" -gt 0 ] || fail "max_entries must be greater than zero"
+
+resolve_path() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *) printf '%s/%s\n' "$config_dir" "$1" ;;
+  esac
+}
+
+reports_csv="$(resolve_path "$reports_csv")"
+output_html="$(resolve_path "$output_html")"
+
+[ -f "$reports_csv" ] || fail "CSV not found: $reports_csv"
+
+if [ "$dry_run" -eq 1 ]; then
+  printf 'title: %s\n' "$title"
+  printf 'csv: %s\n' "$reports_csv"
+  printf 'output: %s\n' "$output_html"
+  printf 'limit: %s\n' "$max_entries"
+  exit 0
+fi
+
+render_index "$title" "$reports_csv" "$output_html" "$max_entries"
+printf 'index written: %s\n' "$output_html"
